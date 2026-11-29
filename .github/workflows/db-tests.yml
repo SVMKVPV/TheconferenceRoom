@@ -1,0 +1,59 @@
+name: Database tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rpc-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "psycopg[binary]==3.2.*"
+      - name: Allow enough connections for the concurrency tests
+        run: |
+          psql -c "alter system set max_connections = 200"
+          docker restart ${{ job.services.postgres.id }}
+          until pg_isready -h localhost -U postgres; do sleep 1; done
+      - name: Hardening tests (baseline, hardened, rollback)
+        working-directory: supabase
+        env:
+          CR_DSN: host=localhost user=postgres password=postgres dbname=crh
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "create database crh"
+          psql -v ON_ERROR_STOP=1 -q -d crh -f tests/live_replica_20261129.sql
+          python tests/test_conference_room_rpcs.py baseline
+          psql -v ON_ERROR_STOP=1 -q -d crh -f migrations/20261129_conference_room_hardening.sql
+          python tests/test_conference_room_rpcs.py hardened
+      - name: Screen-share tests (schema, caps, quotas, isolation, cleanup, rollback)
+        working-directory: supabase
+        env:
+          CR_DSN: host=localhost user=postgres password=postgres dbname=crs
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "create database crs"
+          psql -v ON_ERROR_STOP=1 -q -d crs -f tests/live_replica_20261129.sql
+          psql -v ON_ERROR_STOP=1 -q -d crs -f migrations/20261129_conference_room_hardening.sql
+          psql -v ON_ERROR_STOP=1 -q -d crs -f migrations/20261130_screen_share_signaling.sql
+          python tests/test_screen_share_rtc.py
+      - name: Browser scripts parse
+        run: node --check app.js && node --check rtc.js

@@ -107,6 +107,7 @@
       btn.classList.toggle('hidden', !roomId);
       if (!roomId) return;
       const peers = (await rtc('presence', { sharing: !!screen })) || [];
+      if (canShare && btn.dataset.full) { btn.disabled = false; btn.title = ''; delete btn.dataset.full; }
       const seen = new Set();
       for (const p of peers.slice(0, MAX_PEERS)) {
         seen.add(p.peer);
@@ -125,7 +126,10 @@
         if (c && p) { c.name = p.name; c.sharing = !!p.sharing; showRemote(c); }
       }
     } catch (e) {
-      console.warn('screen share', e.message || e);
+      const msg = e.message || String(e);
+      // server-side caps: room full or too many tabs, so show it on the button instead of failing silently
+      if (/full|too many open tabs/i.test(msg)) { btn.disabled = true; btn.title = msg; btn.dataset.full = '1'; }
+      console.warn('screen share', msg);
     } finally {
       busy = false;
     }
