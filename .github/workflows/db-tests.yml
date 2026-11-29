@@ -35,16 +35,15 @@ jobs:
           psql -c "alter system set max_connections = 200"
           docker restart ${{ job.services.postgres.id }}
           until pg_isready -h localhost -U postgres; do sleep 1; done
-      - name: Hardening tests (baseline, hardened, rollback)
+      - name: Hardening tests (baseline and hardened, each on a fresh database)
         working-directory: supabase
-        env:
-          CR_DSN: host=localhost user=postgres password=postgres dbname=crh
         run: |
-          psql -v ON_ERROR_STOP=1 -c "create database crh"
+          psql -v ON_ERROR_STOP=1 -c "create database crb" -c "create database crh"
+          psql -v ON_ERROR_STOP=1 -q -d crb -f tests/live_replica_20261129.sql
+          CR_DSN="host=localhost user=postgres password=postgres dbname=crb" python tests/test_conference_room_rpcs.py baseline
           psql -v ON_ERROR_STOP=1 -q -d crh -f tests/live_replica_20261129.sql
-          python tests/test_conference_room_rpcs.py baseline
           psql -v ON_ERROR_STOP=1 -q -d crh -f migrations/20261129_conference_room_hardening.sql
-          python tests/test_conference_room_rpcs.py hardened
+          CR_DSN="host=localhost user=postgres password=postgres dbname=crh" python tests/test_conference_room_rpcs.py hardened
       - name: Screen-share tests (schema, caps, quotas, isolation, cleanup, rollback)
         working-directory: supabase
         env:
