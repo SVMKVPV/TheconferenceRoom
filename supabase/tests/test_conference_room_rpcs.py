@@ -3,10 +3,10 @@
 usage: python3 test_cr.py baseline|hardened
 Every call runs as the `anon` role, exactly as the browser's publishable key does.
 """
-import base64, json, secrets, sys, threading, uuid
+import base64, json, os, secrets, sys, threading, uuid
 import psycopg
 
-DSN = "host=/tmp port=5462 user=postgres dbname=cr62"
+DSN = os.environ.get("CR_DSN", "host=/tmp port=5462 user=postgres dbname=cr62")
 MODE = sys.argv[1]
 CH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 results = []
